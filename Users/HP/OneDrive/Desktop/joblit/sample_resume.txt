@@ -1,0 +1,30 @@
+Rishi Vardhan
+rishi.vardhan@example.com | +91 98765 43210 | Bengaluru, India
+github.com/rishivardhan | linkedin.com/in/rishivardhan
+
+SUMMARY
+Backend engineer with 6 years experience building payment and data systems.
+
+EXPERIENCE
+
+Senior Backend Engineer at Acme Payments
+Mar 2021 - Present
+- Responsible for the payments authorisation service handling card and UPI flows
+- Built idempotent REST API endpoints in Python and FastAPI backed by PostgreSQL
+- Worked on migrating the settlement pipeline from cron jobs to Kafka consumers
+- Reduced p99 latency on the balance endpoint from 840ms to 210ms using Redis caching
+- Deployed services on AWS with Docker and Kubernetes, managed via Terraform
+
+Software Engineer at Beta Systems
+Jul 2018 - Feb 2021
+- Helped with development of Java Spring Boot microservices for order management
+- Involved in migrating a monolith to microservices across 4 bounded contexts
+- Wrote SQL reports in MySQL for the operations team
+- Participated in on-call rotation and incident response
+
+EDUCATION
+B.Tech Computer Science, NIT Warangal, 2018
+
+SKILLS
+Python, Go, Java, FastAPI, Django, Spring Boot, PostgreSQL, MySQL, Redis, Kafka,
+Docker, AWS, Terraform, REST API, Git, Linux, Agile

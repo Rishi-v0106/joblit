@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>JobPilot</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  body { background:#0b0d12; color:#e6e8ee; font-family: ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .card { background:#141821; border:1px solid #232936; border-radius:14px; }
+  .btn { border-radius:10px; padding:.5rem 1rem; font-weight:600; font-size:.875rem; transition:.15s; }
+  .btn-primary { background:#4f7cff; color:#fff; } .btn-primary:hover { background:#3d6bf0; }
+  .btn-ghost { background:#1c2230; color:#aeb6c6; border:1px solid #2a3141; }
+  .btn-ghost:hover { background:#232a3a; color:#e6e8ee; }
+  .chip { border:1px solid #2a3141; background:#181d28; border-radius:999px;
+          padding:.3rem .7rem; font-size:.8rem; cursor:pointer; }
+  .chip.on { background:#4f7cff; border-color:#4f7cff; color:#fff; }
+  ::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#2a3141;border-radius:9px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+const API = "";
+
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, opts);
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { msg = (await res.json()).detail || msg; } catch (e) {}
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+const fmtSalary = (lo, hi, cur) => {
+  if (!lo && !hi) return null;
+  const f = (n) => {
+    if (!n) return "?";
+    if (cur === "INR") return n >= 100000 ? (n / 100000).toFixed(1).replace(/\.0$/, "") + "L" : n;
+    return n >= 1000 ? Math.round(n / 1000) + "k" : n;
+  };
+  return `${cur === "INR" ? "₹" : "$"}${f(lo)} – ${f(hi)}`;
+};
+
+const scoreColor = (s) =>
+  s >= 85 ? "text-emerald-400 border-emerald-500/40 bg-emerald-500/10"
+  : s >= 70 ? "text-sky-400 border-sky-500/40 bg-sky-500/10"
+  : s >= 55 ? "text-amber-400 border-amber-500/40 bg-amber-500/10"
+  : "text-slate-400 border-slate-600/40 bg-slate-500/10";
+
+/* ---------------------------------------------------------------- Agent 1 */
+function IntakePanel({ onProfile }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [parsed, setParsed] = useState(null);
+  const [resumeId, setResumeId] = useState(null);
+  const [questions, setQuestions] = useState([]);
+  const [answers, setAnswers] = useState({});
+  const fileRef = useRef();
+
+  async function upload(file) {
+    if (!file) return;
+    setBusy(true); setErr(null);
+    try {
+      const fd = new FormData(); fd.append("file", file);
+      const r = await api("/api/profile/resume", { method: "POST", body: fd });
+      setParsed(r.parsed); setResumeId(r.resume_id); setQuestions(r.questions || []);
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+
+  function toggle(qid, val) {
+    setAnswers((a) => {
+      const cur = a[qid] || [];
+      return { ...a, [qid]: cur.includes(val) ? cur.filter((x) => x !== val) : [...cur, val] };
+    });
+  }
+
+  async function save() {
+    setBusy(true); setErr(null);
+    try {
+      const p = await api("/api/profile", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resume_id: resumeId, answers }),
+      });
+      onProfile(p);
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="card p-6">
+        <div className="flex items-baseline justify-between mb-1">
+          <h2 className="text-lg font-semibold">Agent 1 · Intake</h2>
+          <span className="text-xs text-slate-500">parses your resume, then asks only what it can't infer</span>
+        </div>
+        <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => { e.preventDefault(); upload(e.dataTransfer.files[0]); }}
+          onClick={() => fileRef.current.click()}
+          className="mt-4 border-2 border-dashed border-slate-700 rounded-xl p-10 text-center
+                     cursor-pointer hover:border-sky-500/60 hover:bg-sky-500/5 transition">
+          <div className="text-3xl mb-2 opacity-60">⬆</div>
+          <div className="font-medium">{busy ? "Parsing…" : "Drop your resume here"}</div>
+          <div className="text-xs text-slate-500 mt-1">PDF, DOCX or TXT · max 8MB</div>
+          <input ref={fileRef} type="file" className="hidden"
+                 accept=".pdf,.docx,.txt,.md"
+                 onChange={(e) => upload(e.target.files[0])}/>
+        </div>
+        {err && <div className="mt-3 text-sm text-rose-400">{err}</div>}
+      </div>
+
+      {parsed && (
+        <div className="card p-6">
+          <h3 className="font-semibold mb-3">Extracted</h3>
+          <div className="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <div className="text-slate-500 text-xs uppercase tracking-wide mb-1">Contact</div>
+              <div>{parsed.contact?.name || <em className="text-slate-600">not found</em>}</div>
+              <div className="text-slate-400">{parsed.contact?.email}</div>
+              <div className="text-slate-400">{parsed.contact?.phone}</div>
+              <div className="mt-3 text-slate-500 text-xs uppercase tracking-wide mb-1">Experience</div>
+              <div>{parsed.total_years_experience} years · {parsed.inferred_current_title}</div>
+              {(parsed.experience || []).map((e, i) => (
+                <div key={i} className="mt-2 text-slate-400">
+                  <span className="text-slate-200">{e.title}</span>
+                  {e.company && <span> · {e.company}</span>}
+                  {e.start && <span className="text-slate-600"> ({e.start} – {e.end})</span>}
+                </div>
+              ))}
+            </div>
+            <div>
+              <div className="text-slate-500 text-xs uppercase tracking-wide mb-2">
+                Skills ({(parsed.skills || []).length})
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(parsed.skills || []).map((s) => (
+                  <span key={s} className="chip cursor-default">{s}</span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {questions.length > 0 && (
+        <div className="card p-6">
+          <div className="flex items-baseline justify-between mb-4">
+            <h3 className="font-semibold">A few things your resume can't tell me</h3>
+            <span className="text-xs text-slate-500">{questions.length} questions · capped at 8</span>
+          </div>
+          <div className="space-y-5">
+            {questions.map((q) => (
+              <div key={q.id}>
+                <div className="font-medium text-sm">{q.question}</div>
+                {q.why && <div className="text-xs text-slate-500 mb-2">{q.why}</div>}
+                {q.type === "number" || q.type === "text" ? (
+                  <input
+                    className="mt-1 w-full bg-[#0f131c] border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                    placeholder={q.type === "number" ? "e.g. 2500000" : "…"}
+                    onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}/>
+                ) : (
+                  <div className="flex flex-wrap gap-2 mt-1">
+                    {(q.suggestions || []).map((s) => (
+                      <span key={s}
+                        className={"chip " + ((answers[q.id] || []).includes(s) ? "on" : "")}
+                        onClick={() => toggle(q.id, s)}>{s}</span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <button className="btn btn-primary mt-6" disabled={busy} onClick={save}>
+            {busy ? "Saving…" : "Save profile →"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- Agent 2 */
+function JobsPanel({ profile }) {
+  const [matches, setMatches] = useState([]);
+  const [report, setReport] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [minScore, setMinScore] = useState(0);
+  const [open, setOpen] = useState(null);
+
+  const load = () => api(`/api/jobs?min_score=${minScore}`).then(setMatches).catch(() => {});
+  useEffect(() => { load(); }, [minScore]);
+
+  async function discover() {
+    setBusy(true); setErr(null);
+    try { setReport(await api("/api/jobs/discover", { method: "POST" })); await load(); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+
+  async function mark(id, status) {
+    await api(`/api/jobs/${id}/status`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    load();
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="card p-6">
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Agent 2 · Discovery</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              plan queries → fan out across sources → dedupe → rule filter →
+              vector prefilter → rubric score
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <select value={minScore} onChange={(e) => setMinScore(+e.target.value)}
+              className="bg-[#0f131c] border border-slate-700 rounded-lg px-2 py-2 text-sm">
+              <option value="0">All scores</option>
+              <option value="55">55+</option>
+              <option value="70">70+</option>
+              <option value="85">85+ only</option>
+            </select>
+            <button className="btn btn-primary" disabled={busy || !profile} onClick={discover}>
+              {busy ? "Searching…" : "Run search"}
+            </button>
+          </div>
+        </div>
+        {!profile && <div className="text-sm text-amber-400 mt-3">Complete intake first.</div>}
+        {err && <div className="text-sm text-rose-400 mt-3">{err}</div>}
+
+        {report && (
+          <div className="mt-5 border-t border-slate-800 pt-4">
+            <div className="text-xs uppercase tracking-wide text-slate-500 mb-2">Pipeline</div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              {[["fetched", report.fetched], ["after dedupe", report.after_dedupe],
+                ["passed rules", report.after_rules], ["sent to LLM", report.sent_to_llm],
+                ["new matches", report.new_matches]].map(([k, v]) => (
+                <div key={k} className="bg-[#0f131c] border border-slate-800 rounded-lg px-3 py-2">
+                  <div className="text-slate-500">{k}</div>
+                  <div className="text-base font-semibold">{v}</div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 text-xs text-slate-500">
+              Queries: {(report.queries || []).join(" · ")}
+            </div>
+            <div className="mt-1 text-xs text-slate-500">
+              {(report.sources || []).map((s, i) => (
+                <span key={i} className={s.ok ? "" : "text-rose-400"}>
+                  {s.source}:{s.ok ? s.count : "failed"}{" "}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {matches.map((m) => (
+        <div key={m.id} className={"card p-5 " + (m.status === "dismissed" ? "opacity-40" : "")}>
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <a href={m.url} target="_blank" rel="noreferrer"
+                   className="font-semibold hover:text-sky-400">{m.title}</a>
+                <span className="text-xs text-slate-500 border border-slate-700 rounded px-1.5">{m.source}</span>
+              </div>
+              <div className="text-sm text-slate-400 mt-0.5">
+                {m.company} · {m.location} · {m.work_mode}
+                {fmtSalary(m.salary_min, m.salary_max, m.currency) &&
+                  <span className="text-slate-300"> · {fmtSalary(m.salary_min, m.salary_max, m.currency)}</span>}
+              </div>
+              <div className="text-sm text-slate-300 mt-2">{m.reasoning}</div>
+              {m.gaps?.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  <span className="text-xs text-slate-500 self-center">missing:</span>
+                  {m.gaps.map((g) => (
+                    <span key={g} className="text-xs px-2 py-0.5 rounded-full
+                                             bg-rose-500/10 text-rose-400 border border-rose-500/30">{g}</span>
+                  ))}
+                </div>
+              )}
+              {open === m.id && (
+                <div className="mt-3 text-xs text-slate-500 border-t border-slate-800 pt-3 space-y-1">
+                  <div>vector {(m.vector_score * 100).toFixed(1)} · rubric {m.rubric_score} → final {m.final_score}</div>
+                  <div className="text-slate-400">{m.snippet}…</div>
+                </div>
+              )}
+            </div>
+            <div className={"shrink-0 border rounded-xl px-3 py-2 text-center " + scoreColor(m.final_score)}>
+              <div className="text-xl font-bold leading-none">{Math.round(m.final_score)}</div>
+              <div className="text-[10px] uppercase tracking-wide opacity-70">match</div>
+            </div>
+          </div>
+          <div className="flex gap-2 mt-4">
+            <button className="btn btn-ghost" onClick={() => mark(m.id, "saved")}>Save</button>
+            <button className="btn btn-ghost" onClick={() => mark(m.id, "applied")}>Applied</button>
+            <button className="btn btn-ghost" onClick={() => mark(m.id, "dismissed")}>Dismiss</button>
+            <button className="btn btn-ghost ml-auto"
+                    onClick={() => setOpen(open === m.id ? null : m.id)}>
+              {open === m.id ? "Hide" : "Why?"}
+            </button>
+          </div>
+        </div>
+      ))}
+      {matches.length === 0 && profile && !busy && (
+        <div className="text-center text-slate-500 py-10 text-sm">No matches yet — run a search.</div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- Agent 3 */
+function ResumePanel() {
+  const [critique, setCritique] = useState(null);
+  const [gaps, setGaps] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [accepted, setAccepted] = useState({});
+
+  async function run() {
+    setBusy(true); setErr(null);
+    try {
+      const [c, g] = await Promise.all([
+        api("/api/resume/critique", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        }),
+        api("/api/resume/gaps"),
+      ]);
+      setCritique(c); setGaps(g);
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+
+  const sev = { high: "text-rose-400 bg-rose-500/10 border-rose-500/30",
+                medium: "text-amber-400 bg-amber-500/10 border-amber-500/30",
+                low: "text-slate-400 bg-slate-500/10 border-slate-500/30" };
+
+  return (
+    <div className="space-y-4">
+      <div className="card p-6 flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">Agent 3 · Advisor</h2>
+          <p className="text-xs text-slate-500 mt-1">
+            critiques your resume and aggregates skill gaps across every match
+          </p>
+        </div>
+        <button className="btn btn-primary" disabled={busy} onClick={run}>
+          {busy ? "Analysing…" : "Analyse resume"}
+        </button>
+      </div>
+      {err && <div className="text-sm text-rose-400">{err}</div>}
+
+      {gaps?.frequency?.length > 0 && (
+        <div className="card p-6">
+          <h3 className="font-semibold">Gaps across your matches</h3>
+          <p className="text-sm text-slate-400 mt-1">{gaps.summary}</p>
+          <div className="mt-4 space-y-2">
+            {gaps.frequency.slice(0, 8).map((f) => (
+              <div key={f.skill} className="flex items-center gap-3">
+                <div className="w-32 text-sm shrink-0">{f.skill}</div>
+                <div className="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
+                  <div className="h-full bg-sky-500" style={{ width: f.pct + "%" }}/>
+                </div>
+                <div className="text-xs text-slate-500 w-28 text-right">
+                  {f.count}/{gaps.total_matches} matches
+                </div>
+              </div>
+            ))}
+          </div>
+          {gaps.recommendations?.length > 0 && (
+            <div className="mt-5 border-t border-slate-800 pt-4 space-y-3">
+              {gaps.recommendations.map((r, i) => (
+                <div key={i} className="text-sm">
+                  <span className="font-medium">{r.skill}</span>
+                  <span className="text-slate-500"> — {r.impact}</span>
+                  <div className="text-slate-400 text-xs mt-0.5">→ {r.action}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {critique && (
+        <div className="card p-6">
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold">Resume critique</h3>
+            <div className={"border rounded-xl px-3 py-2 text-center " + scoreColor(critique.overall_score)}>
+              <div className="text-xl font-bold leading-none">{critique.overall_score}</div>
+              <div className="text-[10px] uppercase tracking-wide opacity-70">score</div>
+            </div>
+          </div>
+          <p className="text-sm text-slate-400 mt-2">{critique.summary}</p>
+
+          {critique.ats_issues?.length > 0 && (
+            <div className="mt-4">
+              <div className="text-xs uppercase tracking-wide text-slate-500 mb-2">ATS risks</div>
+              <ul className="text-sm text-slate-300 space-y-1 list-disc list-inside">
+                {critique.ats_issues.map((a, i) => <li key={i}>{a}</li>)}
+              </ul>
+            </div>
+          )}
+
+          <div className="mt-5 space-y-3">
+            {(critique.findings || []).map((f, i) => (
+              <div key={i} className="border border-slate-800 rounded-xl p-4">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className={"text-[10px] uppercase font-bold px-2 py-0.5 rounded border " + sev[f.severity]}>
+                    {f.severity}
+                  </span>
+                  <span className="text-sm">{f.issue}</span>
+                  {f.needs_confirmation && (
+                    <span className="text-[10px] px-2 py-0.5 rounded border border-amber-500/40
+                                     bg-amber-500/10 text-amber-400">
+                      unverified number — confirm before using
+                    </span>
+                  )}
+                </div>
+                <div className="mt-3 text-sm">
+                  <div className="text-slate-500 line-through">{f.original}</div>
+                  <div className="text-emerald-300 mt-1">{f.rewrite}</div>
+                </div>
+                {f.rationale && <div className="text-xs text-slate-500 mt-2">{f.rationale}</div>}
+                <button
+                  className={"btn mt-3 " + (accepted[i] ? "btn-primary" : "btn-ghost")}
+                  onClick={() => setAccepted((a) => ({ ...a, [i]: !a[i] }))}>
+                  {accepted[i] ? "✓ Accepted" : "Accept rewrite"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Alerts */
+function AlertsPanel() {
+  const [items, setItems] = useState([]);
+  const load = () => api("/api/notifications").then(setItems).catch(() => {});
+  useEffect(() => { load(); }, []);
+  return (
+    <div className="space-y-4">
+      <div className="card p-6 flex items-center justify-between">
+        <div>
+          <h2 className="text-lg font-semibold">Notifications</h2>
+          <p className="text-xs text-slate-500 mt-1">
+            instant at 85+ (max 3/day) · digest at 70+ · every alert carries a reason
+          </p>
+        </div>
+        <button className="btn btn-ghost"
+          onClick={() => api("/api/notifications/run", { method: "POST" }).then(load)}>
+          Run rules
+        </button>
+      </div>
+      {items.map((n) => (
+        <div key={n.id} className="card p-4 flex items-start gap-3">
+          <span className={"text-[10px] uppercase font-bold px-2 py-1 rounded border shrink-0 " +
+            (n.kind === "instant" ? "text-emerald-400 border-emerald-500/40 bg-emerald-500/10"
+                                  : "text-slate-400 border-slate-600/40 bg-slate-500/10")}>
+            {n.kind}
+          </span>
+          <div className="min-w-0">
+            <a href={n.url} target="_blank" rel="noreferrer" className="font-medium hover:text-sky-400">
+              {n.title} · {n.company}
+            </a>
+            <div className="text-sm text-slate-400">{n.why}</div>
+            <div className="text-xs text-slate-600 mt-1">{n.created_at}</div>
+          </div>
+        </div>
+      ))}
+      {items.length === 0 &&
+        <div className="text-center text-slate-500 py-10 text-sm">No notifications yet.</div>}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------- App */
+function App() {
+  const [tab, setTab] = useState("intake");
+  const [profile, setProfile] = useState(null);
+  const [health, setHealth] = useState(null);
+  const [usage, setUsage] = useState(null);
+
+  useEffect(() => {
+    api("/api/health").then(setHealth).catch(() => {});
+    api("/api/profile").then(setProfile).catch(() => {});
+  }, []);
+  useEffect(() => { api("/api/usage").then(setUsage).catch(() => {}); }, [tab]);
+
+  const tabs = [["intake", "1 · Intake"], ["jobs", "2 · Jobs"],
+                ["resume", "3 · Resume"], ["alerts", "Alerts"]];
+
+  return (
+    <div className="max-w-4xl mx-auto px-5 py-8">
+      <header className="flex items-center justify-between mb-6 flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">JobPilot</h1>
+          <p className="text-xs text-slate-500">three agents · one pipeline</p>
+        </div>
+        <div className="text-right text-xs text-slate-500">
+          {health && (
+            <div>
+              <span className={health.llm_mode === "live" ? "text-emerald-400" : "text-amber-400"}>
+                ● {health.llm_mode}
+              </span>
+              {" "}· sources: {health.sources.join(", ")}
+            </div>
+          )}
+          {usage && <div>{usage.calls} calls · {usage.cache_hits} cached · ${usage.total_usd.toFixed(4)}</div>}
+        </div>
+      </header>
+
+      {health?.llm_mode === "mock" && (
+        <div className="card p-3 mb-5 text-xs text-amber-300/90 border-amber-500/30 bg-amber-500/5">
+          Running in <b>mock mode</b> — no ANTHROPIC_API_KEY set. Every agent returns
+          deterministic heuristic output with the exact schema the real model returns.
+          Set the key to switch to live Claude; nothing else changes.
+        </div>
+      )}
+
+      <nav className="flex gap-2 mb-6">
+        {tabs.map(([k, label]) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={"btn " + (tab === k ? "btn-primary" : "btn-ghost")}>{label}</button>
+        ))}
+      </nav>
+
+      {tab === "intake" && <IntakePanel onProfile={(p) => { setProfile(p); setTab("jobs"); }}/>}
+      {tab === "jobs" && <JobsPanel profile={profile}/>}
+      {tab === "resume" && <ResumePanel/>}
+      {tab === "alerts" && <AlertsPanel/>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
